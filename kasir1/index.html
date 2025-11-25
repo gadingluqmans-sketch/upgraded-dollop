@@ -1,0 +1,1159 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikasi Kasir - POS System</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+                'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+                sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #receipt-print, #receipt-print * {
+                visibility: visible;
+            }
+            #receipt-print {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+            }
+            @page {
+                size: 80mm auto;
+                margin: 0;
+            }
+        }
+
+        .receipt-container {
+            font-family: 'Courier New', monospace;
+            max-width: 300px;
+            margin: 0 auto;
+            padding: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script>
+        // Configure your API base URL here
+        window.API_BASE_URL = 'http://localhost/kasir/api';
+    </script>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // Lucide Icons as inline SVG components
+        const ShoppingCart = ({ size = 24 }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
+                <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
+            </svg>
+        );
+
+        const Package = ({ size = 24 }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M16.5 9.4l-9-5.19M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                <polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>
+            </svg>
+        );
+
+        const Trash2 = ({ size = 24 }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                <line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>
+            </svg>
+        );
+
+        const Plus = ({ size = 24 }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+        );
+
+        const Minus = ({ size = 24 }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+        );
+
+        const Printer = ({ size = 24 }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+                <rect x="6" y="14" width="12" height="8"/>
+            </svg>
+        );
+
+        const Edit = ({ size = 24 }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+            </svg>
+        );
+
+        const POSApplication = () => {
+            const [products, setProducts] = useState([]);
+            const [customers, setCustomers] = useState([]);
+            const [cart, setCart] = useState([]);
+            const [selectedCustomer, setSelectedCustomer] = useState(null);
+            const [activeTab, setActiveTab] = useState('kasir');
+            const [notification, setNotification] = useState(null);
+            const [loading, setLoading] = useState(false);
+            
+            // Product Edit States
+            const [showStockModal, setShowStockModal] = useState(false);
+            const [selectedProduct, setSelectedProduct] = useState(null);
+            const [newStock, setNewStock] = useState('');
+            const [newPrice, setNewPrice] = useState('');
+
+            // Add Product States
+            const [showAddProductModal, setShowAddProductModal] = useState(false);
+            const [newProductForm, setNewProductForm] = useState({
+                NamaProduk: '',
+                Harga: '',
+                Stok: ''
+            });
+
+            // Customer States
+            const [showCustomerModal, setShowCustomerModal] = useState(false);
+            const [customerModalMode, setCustomerModalMode] = useState('add');
+            const [selectedCustomerEdit, setSelectedCustomerEdit] = useState(null);
+            const [customerForm, setCustomerForm] = useState({
+                NamaPelanggan: '',
+                Alamat: '',
+                NomorTelepon: ''
+            });
+
+            const [buyerNote, setBuyerNote] = useState('');
+            const [showReceipt, setShowReceipt] = useState(false);
+            const [receiptData, setReceiptData] = useState(null);
+
+            // Load data from API
+            useEffect(() => {
+                loadProducts();
+                loadCustomers();
+            }, []);
+
+            const loadProducts = async () => {
+                try {
+                    const response = await fetch(`${window.API_BASE_URL}/products.php?action=list`);
+                    const data = await response.json();
+                    setProducts(data);
+                } catch (error) {
+                    console.error('Error loading products:', error);
+                    setProducts([
+                        { ProdukID: 1, NamaProduk: 'Air Mineral', Harga: 5000, Stok: 0 },
+                        { ProdukID: 2, NamaProduk: 'Kentang Goreng', Harga: 15000, Stok: 58 },
+                        { ProdukID: 3, NamaProduk: 'Kopi Susu', Harga: 18000, Stok: 48 },
+                        { ProdukID: 4, NamaProduk: 'Mie Sedap', Harga: 5000, Stok: 48 },
+                        { ProdukID: 5, NamaProduk: 'Roti Bakar Coklat', Harga: 22000, Stok: 28 },
+                        { ProdukID: 6, NamaProduk: 'Teh Melati', Harga: 12000, Stok: 38 }
+                    ]);
+                }
+            };
+
+            const loadCustomers = async () => {
+                try {
+                    const response = await fetch(`${window.API_BASE_URL}/customers.php?action=list`);
+                    const data = await response.json();
+                    setCustomers(data);
+                    if (data.length > 0 && !selectedCustomer) setSelectedCustomer(data[0]);
+                } catch (error) {
+                    console.error('Error loading customers:', error);
+                    const sampleCustomers = [
+                        { PelangganID: 1, NamaPelanggan: 'Pelanggan Umum', Alamat: null, NomorTelepon: '-' },
+                        { PelangganID: 2, NamaPelanggan: 'Budi Santoso', Alamat: 'Jl. Merdeka No. 10', NomorTelepon: '081234567890' },
+                        { PelangganID: 3, NamaPelanggan: 'Citra Lestari', Alamat: 'Jl. Pahlawan No. 5', NomorTelepon: '087654321098' }
+                    ];
+                    setCustomers(sampleCustomers);
+                    if (!selectedCustomer) setSelectedCustomer(sampleCustomers[0]);
+                }
+            };
+
+            const addToCart = (product) => {
+                if (product.Stok <= 0) {
+                    showNotification('Stok habis!', 'error');
+                    return;
+                }
+
+                const existingItem = cart.find(item => item.ProdukID === product.ProdukID);
+                
+                if (existingItem) {
+                    if (existingItem.quantity >= product.Stok) {
+                        showNotification('Stok tidak mencukupi!', 'error');
+                        return;
+                    }
+                    setCart(cart.map(item =>
+                        item.ProdukID === product.ProdukID
+                            ? { ...item, quantity: item.quantity + 1, subtotal: (item.quantity + 1) * parseFloat(item.Harga) }
+                            : item
+                    ));
+                } else {
+                    setCart([...cart, {
+                        ...product,
+                        quantity: 1,
+                        subtotal: parseFloat(product.Harga)
+                    }]);
+                }
+                showNotification(`${product.NamaProduk} ditambahkan ke keranjang`, 'success');
+            };
+
+            const updateQuantity = (productId, change) => {
+                const product = products.find(p => p.ProdukID === productId);
+                const cartItem = cart.find(item => item.ProdukID === productId);
+                
+                const newQuantity = cartItem.quantity + change;
+                
+                if (newQuantity <= 0) {
+                    removeFromCart(productId);
+                    return;
+                }
+                
+                if (newQuantity > product.Stok) {
+                    showNotification('Stok tidak mencukupi!', 'error');
+                    return;
+                }
+
+                setCart(cart.map(item =>
+                    item.ProdukID === productId
+                        ? { ...item, quantity: newQuantity, subtotal: newQuantity * parseFloat(item.Harga) }
+                        : item
+                ));
+            };
+
+            const removeFromCart = (productId) => {
+                setCart(cart.filter(item => item.ProdukID !== productId));
+            };
+
+            const calculateTotal = () => {
+                return cart.reduce((sum, item) => sum + item.subtotal, 0);
+            };
+
+            const handleCheckout = async () => {
+                if (cart.length === 0) {
+                    showNotification('Keranjang kosong!', 'error');
+                    return;
+                }
+
+                setLoading(true);
+                
+                try {
+                    const currentDate = new Date();
+                    const transactionId = `TRX${currentDate.getTime()}`;
+                    
+                    const receipt = {
+                        transactionId: transactionId,
+                        date: currentDate.toLocaleDateString('id-ID', {
+                            year: 'numeric',
+                            month: 'long',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit'
+                        }),
+                        customer: selectedCustomer,
+                        items: cart,
+                        total: calculateTotal(),
+                        note: buyerNote
+                    };
+
+                    const response = await fetch(`${window.API_BASE_URL}/checkout.php`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            pelangganId: selectedCustomer?.PelangganID,
+                            total: calculateTotal(),
+                            note: buyerNote,
+                            items: cart.map(item => ({
+                                ProdukID: item.ProdukID,
+                                quantity: item.quantity,
+                                subtotal: item.subtotal
+                            }))
+                        })
+                    });
+
+                    const result = await response.json();
+
+                    if (result.success) {
+                        const updatedProducts = products.map(product => {
+                            const cartItem = cart.find(item => item.ProdukID === product.ProdukID);
+                            if (cartItem) {
+                                return { ...product, Stok: product.Stok - cartItem.quantity };
+                            }
+                            return product;
+                        });
+                        
+                        setProducts(updatedProducts);
+                        setReceiptData(receipt);
+                        setShowReceipt(true);
+                        setCart([]);
+                        setBuyerNote('');
+                        showNotification('Transaksi berhasil!', 'success');
+                    } else {
+                        showNotification(result.message || 'Transaksi gagal!', 'error');
+                    }
+                } catch (error) {
+                    console.error('Checkout error:', error);
+                    // Offline Fallback
+                    const currentDate = new Date();
+                    const transactionId = `TRX${currentDate.getTime()}`;
+                    
+                    const receipt = {
+                        transactionId: transactionId,
+                        date: currentDate.toLocaleDateString('id-ID', {
+                            year: 'numeric',
+                            month: 'long',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit'
+                        }),
+                        customer: selectedCustomer,
+                        items: cart,
+                        total: calculateTotal(),
+                        note: buyerNote
+                    };
+
+                    const updatedProducts = products.map(product => {
+                        const cartItem = cart.find(item => item.ProdukID === product.ProdukID);
+                        if (cartItem) {
+                            return { ...product, Stok: product.Stok - cartItem.quantity };
+                        }
+                        return product;
+                    });
+                    
+                    setProducts(updatedProducts);
+                    setReceiptData(receipt);
+                    setShowReceipt(true);
+                    setCart([]);
+                    setBuyerNote('');
+                    showNotification('Transaksi berhasil! (Mode offline)', 'success');
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handlePrintReceipt = () => {
+                window.print();
+            };
+
+            // --- PRODUCT MANAGEMENT ---
+
+            const openStockModal = (product) => {
+                setSelectedProduct(product);
+                setNewStock(product.Stok);
+                setNewPrice(product.Harga); // Set current price
+                setShowStockModal(true);
+            };
+
+            const closeStockModal = () => {
+                setShowStockModal(false);
+                setSelectedProduct(null);
+                setNewStock('');
+                setNewPrice('');
+            };
+
+            const handleStockUpdate = async () => {
+                if (!selectedProduct || newStock === '' || newPrice === '') {
+                    showNotification('Stok dan Harga tidak boleh kosong!', 'error');
+                    return;
+                }
+
+                if (newStock < 0 || newPrice < 0) {
+                    showNotification('Nilai tidak boleh negatif!', 'error');
+                    return;
+                }
+
+                setLoading(true);
+
+                try {
+                    const response = await fetch(`${window.API_BASE_URL}/products.php?action=update`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            ProdukID: selectedProduct.ProdukID,
+                            Stok: parseInt(newStock),
+                            Harga: parseFloat(newPrice)
+                        })
+                    });
+
+                    const result = await response.json();
+
+                    if (result.success) {
+                        setProducts(products.map(p => 
+                            p.ProdukID === selectedProduct.ProdukID 
+                                ? { ...p, Stok: parseInt(newStock), Harga: parseFloat(newPrice) }
+                                : p
+                        ));
+                        showNotification('Produk berhasil diperbarui!', 'success');
+                        closeStockModal();
+                    } else {
+                        showNotification(result.message || 'Gagal memperbarui produk', 'error');
+                    }
+                } catch (error) {
+                    console.error('Update error:', error);
+                    // Offline fallback
+                    setProducts(products.map(p => 
+                        p.ProdukID === selectedProduct.ProdukID 
+                            ? { ...p, Stok: parseInt(newStock), Harga: parseFloat(newPrice) }
+                            : p
+                    ));
+                    showNotification('Produk diperbarui (Offline Mode)', 'success');
+                    closeStockModal();
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            // --- ADD PRODUCT ---
+            
+            const handleAddProduct = async () => {
+                if (!newProductForm.NamaProduk || !newProductForm.Harga || newProductForm.Stok === '') {
+                    showNotification('Semua kolom harus diisi!', 'error');
+                    return;
+                }
+
+                setLoading(true);
+
+                try {
+                    const response = await fetch(`${window.API_BASE_URL}/products.php?action=add`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(newProductForm)
+                    });
+                    
+                    const result = await response.json();
+
+                    if (result.success) {
+                        loadProducts();
+                        showNotification('Produk berhasil ditambahkan!', 'success');
+                        setShowAddProductModal(false);
+                        setNewProductForm({ NamaProduk: '', Harga: '', Stok: '' });
+                    }
+                } catch (error) {
+                    console.error('Add product error:', error);
+                    // Offline Fallback
+                    const newId = products.length > 0 ? Math.max(...products.map(p => p.ProdukID)) + 1 : 1;
+                    const newProduct = {
+                        ProdukID: newId,
+                        NamaProduk: newProductForm.NamaProduk,
+                        Harga: parseFloat(newProductForm.Harga),
+                        Stok: parseInt(newProductForm.Stok)
+                    };
+                    setProducts([...products, newProduct]);
+                    showNotification('Produk berhasil ditambahkan! (Offline)', 'success');
+                    setShowAddProductModal(false);
+                    setNewProductForm({ NamaProduk: '', Harga: '', Stok: '' });
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            // --- CUSTOMER MANAGEMENT ---
+
+            const openAddCustomerModal = () => {
+                setCustomerModalMode('add');
+                setCustomerForm({
+                    NamaPelanggan: '',
+                    Alamat: '',
+                    NomorTelepon: ''
+                });
+                setShowCustomerModal(true);
+            };
+
+            const openEditCustomerModal = (customer) => {
+                setCustomerModalMode('edit');
+                setSelectedCustomerEdit(customer);
+                setCustomerForm({
+                    NamaPelanggan: customer.NamaPelanggan,
+                    Alamat: customer.Alamat || '',
+                    NomorTelepon: customer.NomorTelepon || ''
+                });
+                setShowCustomerModal(true);
+            };
+
+            const closeCustomerModal = () => {
+                setShowCustomerModal(false);
+                setSelectedCustomerEdit(null);
+                setCustomerForm({
+                    NamaPelanggan: '',
+                    Alamat: '',
+                    NomorTelepon: ''
+                });
+            };
+
+            const handleCustomerFormChange = (e) => {
+                setCustomerForm({
+                    ...customerForm,
+                    [e.target.name]: e.target.value
+                });
+            };
+
+            const handleCustomerSave = async () => {
+                if (!customerForm.NamaPelanggan.trim()) {
+                    showNotification('Nama pelanggan harus diisi!', 'error');
+                    return;
+                }
+
+                setLoading(true);
+
+                try {
+                    const action = customerModalMode === 'add' ? 'add' : 'update';
+                    const body = customerModalMode === 'edit' 
+                        ? { ...customerForm, PelangganID: selectedCustomerEdit.PelangganID }
+                        : customerForm;
+
+                    const response = await fetch(`${window.API_BASE_URL}/customers.php?action=${action}`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify(body)
+                    });
+
+                    const result = await response.json();
+
+                    if (result.success) {
+                        if (customerModalMode === 'add') {
+                            await loadCustomers();
+                            showNotification('Pelanggan berhasil ditambahkan!', 'success');
+                        } else {
+                            setCustomers(customers.map(c => 
+                                c.PelangganID === selectedCustomerEdit.PelangganID 
+                                    ? { ...c, ...customerForm }
+                                    : c
+                            ));
+                            showNotification('Pelanggan berhasil diperbarui!', 'success');
+                        }
+                        closeCustomerModal();
+                    } else {
+                        showNotification(result.message || 'Gagal menyimpan pelanggan', 'error');
+                    }
+                } catch (error) {
+                    console.error('Customer save error:', error);
+                     // Offline fallback simple logic
+                     if (customerModalMode === 'add') {
+                        const newId = customers.length > 0 ? Math.max(...customers.map(c => c.PelangganID)) + 1 : 1;
+                        setCustomers([...customers, { ...customerForm, PelangganID: newId }]);
+                        showNotification('Pelanggan berhasil ditambahkan! (Offline)', 'success');
+                     } else {
+                        setCustomers(customers.map(c => 
+                                c.PelangganID === selectedCustomerEdit.PelangganID 
+                                    ? { ...c, ...customerForm }
+                                    : c
+                            ));
+                        showNotification('Pelanggan berhasil diperbarui! (Offline)', 'success');
+                     }
+                     closeCustomerModal();
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleCustomerDelete = async (customerId, customerName) => {
+                if (!confirm(`Apakah Anda yakin ingin menghapus pelanggan "${customerName}"?`)) {
+                    return;
+                }
+
+                setLoading(true);
+
+                try {
+                    const response = await fetch(`${window.API_BASE_URL}/customers.php?action=delete&id=${customerId}`, {
+                        method: 'GET'
+                    });
+
+                    const result = await response.json();
+
+                    if (result.success) {
+                        setCustomers(customers.filter(c => c.PelangganID !== customerId));
+                        showNotification('Pelanggan berhasil dihapus!', 'success');
+                    } else {
+                        showNotification(result.message || 'Gagal menghapus pelanggan', 'error');
+                    }
+                } catch (error) {
+                    console.error('Customer delete error:', error);
+                    setCustomers(customers.filter(c => c.PelangganID !== customerId));
+                    showNotification('Pelanggan berhasil dihapus! (Offline)', 'success');
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const showNotification = (message, type) => {
+                setNotification({ message, type });
+                setTimeout(() => setNotification(null), 3000);
+            };
+
+            const formatCurrency = (amount) => {
+                return `Rp. ${parseFloat(amount).toLocaleString('id-ID')}`;
+            };
+
+            return (
+                <div className="min-h-screen bg-gray-100">
+                    {/* Header */}
+                    <header className="bg-gray-800 text-white p-4 shadow-lg">
+                        <div className="container mx-auto flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                                <ShoppingCart size={24} />
+                                <h1 className="text-xl font-bold">Aplikasi Kasir</h1>
+                            </div>
+                            <nav className="flex gap-4">
+                                <button
+                                    onClick={() => setActiveTab('kasir')}
+                                    className={`px-4 py-2 rounded ${activeTab === 'kasir' ? 'bg-orange-500' : 'hover:bg-gray-700'}`}
+                                >
+                                    Kasir
+                                </button>
+                                <button
+                                    onClick={() => setActiveTab('stok')}
+                                    className={`px-4 py-2 rounded ${activeTab === 'stok' ? 'bg-orange-500' : 'hover:bg-gray-700'}`}
+                                >
+                                    Manajemen Stok
+                                </button>
+                                <button
+                                    onClick={() => setActiveTab('pelanggan')}
+                                    className={`px-4 py-2 rounded ${activeTab === 'pelanggan' ? 'bg-orange-500' : 'hover:bg-gray-700'}`}
+                                >
+                                    Pelanggan
+                                </button>
+                            </nav>
+                        </div>
+                    </header>
+
+                    {/* Notification */}
+                    {notification && (
+                        <div className={`fixed top-20 right-4 z-50 p-4 rounded-lg shadow-lg ${
+                            notification.type === 'success' ? 'bg-green-500' : 'bg-red-500'
+                        } text-white`}>
+                            {notification.message}
+                        </div>
+                    )}
+
+                    {/* Receipt Modal */}
+                    {showReceipt && receiptData && (
+                        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                            <div className="bg-white rounded-lg p-6 w-96 shadow-xl max-h-screen overflow-y-auto">
+                                <div id="receipt-print" className="receipt-container">
+                                    <div className="text-center mb-4 border-b-2 border-dashed pb-2">
+                                        <h2 className="text-xl font-bold">TOKO SAYA</h2>
+                                        <p className="text-sm">Jl. Contoh No. 123</p>
+                                        <p className="text-sm">Telp: 0812-3456-7890</p>
+                                    </div>
+
+                                    <div className="mb-4 text-sm">
+                                        <p>No: {receiptData.transactionId}</p>
+                                        <p>Tanggal: {receiptData.date}</p>
+                                        <p>Kasir: Admin</p>
+                                        <p>Pelanggan: {receiptData.customer?.NamaPelanggan || 'Umum'}</p>
+                                    </div>
+
+                                    <div className="border-t-2 border-b-2 border-dashed py-2 mb-2">
+                                        {receiptData.items.map((item, index) => (
+                                            <div key={index} className="mb-2">
+                                                <div className="flex justify-between text-sm">
+                                                    <span className="font-semibold">{item.NamaProduk}</span>
+                                                </div>
+                                                <div className="flex justify-between text-sm">
+                                                    <span>{item.quantity} x {formatCurrency(item.Harga)}</span>
+                                                    <span>{formatCurrency(item.subtotal)}</span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div className="mb-4">
+                                        <div className="flex justify-between font-bold text-lg">
+                                            <span>TOTAL:</span>
+                                            <span>{formatCurrency(receiptData.total)}</span>
+                                        </div>
+                                    </div>
+
+                                    {receiptData.note && (
+                                        <div className="border-t-2 border-dashed pt-2 mb-4">
+                                            <p className="text-sm font-semibold">Catatan:</p>
+                                            <p className="text-sm">{receiptData.note}</p>
+                                        </div>
+                                    )}
+
+                                    <div className="text-center border-t-2 border-dashed pt-2 text-sm">
+                                        <p>Terima kasih atas kunjungan Anda!</p>
+                                        <p>Barang yang sudah dibeli</p>
+                                        <p>tidak dapat dikembalikan</p>
+                                    </div>
+                                </div>
+
+                                <div className="flex gap-3 mt-6 print-hide">
+                                    <button
+                                        onClick={() => setShowReceipt(false)}
+                                        className="flex-1 bg-gray-500 text-white py-2 rounded hover:bg-gray-600"
+                                    >
+                                        Tutup
+                                    </button>
+                                    <button
+                                        onClick={handlePrintReceipt}
+                                        className="flex-1 bg-blue-500 text-white py-2 rounded hover:bg-blue-600 flex items-center justify-center gap-2"
+                                    >
+                                        <Printer size={20} />
+                                        Cetak
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Stock & Price Update Modal */}
+                    {showStockModal && (
+                        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                            <div className="bg-white rounded-lg p-6 w-96 shadow-xl">
+                                <h3 className="text-xl font-bold mb-4">Edit Produk</h3>
+                                
+                                <div className="mb-4">
+                                    <label className="block text-sm font-medium mb-2 text-gray-700">
+                                        Nama Produk
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={selectedProduct?.NamaProduk || ''}
+                                        disabled
+                                        className="w-full p-2 border rounded bg-gray-100"
+                                    />
+                                </div>
+
+                                <div className="mb-4">
+                                    <label className="block text-sm font-medium mb-2 text-gray-700">
+                                        Harga Satuan *
+                                    </label>
+                                    <input
+                                        type="number"
+                                        value={newPrice}
+                                        onChange={(e) => setNewPrice(e.target.value)}
+                                        min="0"
+                                        className="w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+                                        placeholder="Masukkan harga baru"
+                                    />
+                                </div>
+
+                                <div className="mb-6">
+                                    <label className="block text-sm font-medium mb-2 text-gray-700">
+                                        Stok *
+                                    </label>
+                                    <input
+                                        type="number"
+                                        value={newStock}
+                                        onChange={(e) => setNewStock(e.target.value)}
+                                        min="0"
+                                        className="w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+                                        placeholder="Masukkan stok baru"
+                                    />
+                                    <p className="text-xs text-gray-500 mt-1">Stok saat ini: {selectedProduct?.Stok}</p>
+                                </div>
+
+                                <div className="flex gap-3">
+                                    <button
+                                        onClick={closeStockModal}
+                                        disabled={loading}
+                                        className="flex-1 bg-gray-500 text-white py-2 rounded hover:bg-gray-600 disabled:bg-gray-300"
+                                    >
+                                        Batal
+                                    </button>
+                                    <button
+                                        onClick={handleStockUpdate}
+                                        disabled={loading}
+                                        className="flex-1 bg-orange-500 text-white py-2 rounded hover:bg-orange-600 disabled:bg-gray-300"
+                                    >
+                                        {loading ? 'Menyimpan...' : 'Simpan'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Add Product Modal */}
+                    {showAddProductModal && (
+                        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                            <div className="bg-white rounded-lg p-6 w-96 shadow-xl">
+                                <h3 className="text-xl font-bold mb-4">Tambah Produk Baru</h3>
+                                
+                                <div className="mb-4">
+                                    <label className="block text-sm font-medium mb-2 text-gray-700">
+                                        Nama Produk *
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={newProductForm.NamaProduk}
+                                        onChange={(e) => setNewProductForm({...newProductForm, NamaProduk: e.target.value})}
+                                        className="w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+                                        placeholder="Contoh: Kopi Hitam"
+                                    />
+                                </div>
+
+                                <div className="mb-4">
+                                    <label className="block text-sm font-medium mb-2 text-gray-700">
+                                        Harga (Rp) *
+                                    </label>
+                                    <input
+                                        type="number"
+                                        value={newProductForm.Harga}
+                                        onChange={(e) => setNewProductForm({...newProductForm, Harga: e.target.value})}
+                                        className="w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+                                        placeholder="Contoh: 15000"
+                                    />
+                                </div>
+
+                                <div className="mb-6">
+                                    <label className="block text-sm font-medium mb-2 text-gray-700">
+                                        Stok Awal *
+                                    </label>
+                                    <input
+                                        type="number"
+                                        value={newProductForm.Stok}
+                                        onChange={(e) => setNewProductForm({...newProductForm, Stok: e.target.value})}
+                                        className="w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+                                        placeholder="Contoh: 100"
+                                    />
+                                </div>
+
+                                <div className="flex gap-3">
+                                    <button
+                                        onClick={() => setShowAddProductModal(false)}
+                                        disabled={loading}
+                                        className="flex-1 bg-gray-500 text-white py-2 rounded hover:bg-gray-600 disabled:bg-gray-300"
+                                    >
+                                        Batal
+                                    </button>
+                                    <button
+                                        onClick={handleAddProduct}
+                                        disabled={loading}
+                                        className="flex-1 bg-orange-500 text-white py-2 rounded hover:bg-orange-600 disabled:bg-gray-300"
+                                    >
+                                        {loading ? 'Menyimpan...' : 'Simpan'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Customer Add/Edit Modal */}
+                    {showCustomerModal && (
+                        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                            <div className="bg-white rounded-lg p-6 w-96 shadow-xl">
+                                <h3 className="text-xl font-bold mb-4">
+                                    {customerModalMode === 'add' ? 'Tambah Pelanggan Baru' : 'Edit Pelanggan'}
+                                </h3>
+                                
+                                <div className="mb-4">
+                                    <label className="block text-sm font-medium mb-2 text-gray-700">
+                                        Nama Pelanggan *
+                                    </label>
+                                    <input
+                                        type="text"
+                                        name="NamaPelanggan"
+                                        value={customerForm.NamaPelanggan}
+                                        onChange={handleCustomerFormChange}
+                                        className="w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        placeholder="Masukkan nama pelanggan"
+                                    />
+                                </div>
+
+                                <div className="mb-4">
+                                    <label className="block text-sm font-medium mb-2 text-gray-700">
+                                        Alamat
+                                    </label>
+                                    <textarea
+                                        name="Alamat"
+                                        value={customerForm.Alamat}
+                                        onChange={handleCustomerFormChange}
+                                        rows="3"
+                                        className="w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        placeholder="Masukkan alamat (opsional)"
+                                    />
+                                </div>
+
+                                <div className="mb-6">
+                                    <label className="block text-sm font-medium mb-2 text-gray-700">
+                                        Nomor Telepon
+                                    </label>
+                                    <input
+                                        type="text"
+                                        name="NomorTelepon"
+                                        value={customerForm.NomorTelepon}
+                                        onChange={handleCustomerFormChange}
+                                        className="w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        placeholder="Masukkan nomor telepon (opsional)"
+                                    />
+                                </div>
+
+                                <div className="flex gap-3">
+                                    <button
+                                        onClick={closeCustomerModal}
+                                        disabled={loading}
+                                        className="flex-1 bg-gray-500 text-white py-2 rounded hover:bg-gray-600 disabled:bg-gray-300"
+                                    >
+                                        Batal
+                                    </button>
+                                    <button
+                                        onClick={handleCustomerSave}
+                                        disabled={loading}
+                                        className="flex-1 bg-blue-500 text-white py-2 rounded hover:bg-blue-600 disabled:bg-gray-300"
+                                    >
+                                        {loading ? 'Menyimpan...' : 'Simpan'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Main Content */}
+                    <main className="container mx-auto p-4">
+                        {activeTab === 'kasir' && (
+                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                                {/* Products Section */}
+                                <div className="lg:col-span-2 bg-white rounded-lg shadow-lg p-6">
+                                    <h2 className="text-2xl font-bold mb-4 flex items-center gap-2">
+                                        <Package size={24} />
+                                        Daftar Produk
+                                    </h2>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                                        {products.map(product => (
+                                            <div
+                                                key={product.ProdukID}
+                                                className={`border rounded-lg p-4 ${
+                                                    product.Stok > 0 ? 'hover:shadow-md cursor-pointer' : 'opacity-50'
+                                                } transition`}
+                                                onClick={() => product.Stok > 0 && addToCart(product)}
+                                            >
+                                                <h3 className="font-semibold text-lg mb-2">{product.NamaProduk}</h3>
+                                                <p className="text-gray-600 mb-1">{formatCurrency(product.Harga)}</p>
+                                                <p className={`text-sm ${product.Stok > 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                                    Stok: {product.Stok}
+                                                </p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Cart Section */}
+                                <div className="bg-white rounded-lg shadow-lg p-6">
+                                    <h2 className="text-2xl font-bold mb-4">Keranjang</h2>
+                                    
+                                    {/* Customer Selection */}
+                                    <div className="mb-4">
+                                        <label className="block text-sm font-medium mb-2">Pilih Pelanggan</label>
+                                        <select
+                                            value={selectedCustomer?.PelangganID || ''}
+                                            onChange={(e) => setSelectedCustomer(customers.find(c => c.PelangganID === parseInt(e.target.value)))}
+                                            className="w-full p-2 border rounded"
+                                        >
+                                            {customers.map(customer => (
+                                                <option key={customer.PelangganID} value={customer.PelangganID}>
+                                                    {customer.NamaPelanggan}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+
+                                    {/* Buyer Note */}
+                                    <div className="mb-4">
+                                        <label className="block text-sm font-medium mb-2">Catatan Pembeli</label>
+                                        <textarea
+                                            value={buyerNote}
+                                            onChange={(e) => setBuyerNote(e.target.value)}
+                                            className="w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            rows="2"
+                                            placeholder="Tambahkan catatan (opsional)"
+                                        />
+                                    </div>
+
+                                    {/* Cart Items */}
+                                    <div className="space-y-3 mb-4 max-h-64 overflow-y-auto">
+                                        {cart.length === 0 ? (
+                                            <p className="text-gray-500 text-center py-8">Keranjang kosong</p>
+                                        ) : (
+                                            cart.map(item => (
+                                                <div key={item.ProdukID} className="border rounded p-3">
+                                                    <div className="flex justify-between items-start mb-2">
+                                                        <h4 className="font-medium">{item.NamaProduk}</h4>
+                                                        <button
+                                                            onClick={() => removeFromCart(item.ProdukID)}
+                                                            className="text-red-500 hover:text-red-700"
+                                                        >
+                                                            <Trash2 size={18} />
+                                                        </button>
+                                                    </div>
+                                                    <div className="flex items-center justify-between">
+                                                        <div className="flex items-center gap-2">
+                                                            <button
+                                                                onClick={() => updateQuantity(item.ProdukID, -1)}
+                                                                className="bg-gray-200 rounded p-1 hover:bg-gray-300"
+                                                            >
+                                                                <Minus size={16} />
+                                                            </button>
+                                                            <span className="w-8 text-center font-medium">{item.quantity}</span>
+                                                            <button
+                                                                onClick={() => updateQuantity(item.ProdukID, 1)}
+                                                                className="bg-gray-200 rounded p-1 hover:bg-gray-300"
+                                                            >
+                                                                <Plus size={16} />
+                                                            </button>
+                                                        </div>
+                                                        <span className="font-semibold">{formatCurrency(item.subtotal)}</span>
+                                                    </div>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+
+                                    {/* Total and Checkout */}
+                                    <div className="border-t pt-4">
+                                        <div className="flex justify-between items-center mb-4">
+                                            <span className="text-xl font-bold">Total:</span>
+                                            <span className="text-2xl font-bold text-green-600">
+                                                {formatCurrency(calculateTotal())}
+                                            </span>
+                                        </div>
+                                        <button
+                                            onClick={handleCheckout}
+                                            disabled={cart.length === 0 || loading}
+                                            className="w-full bg-green-600 text-white py-3 rounded-lg font-semibold hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition"
+                                        >
+                                            {loading ? 'Memproses...' : 'Bayar'}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {activeTab === 'stok' && (
+                            <div className="bg-white rounded-lg shadow-lg p-6">
+                                <div className="flex justify-between items-center mb-4">
+                                    <h2 className="text-2xl font-bold">Manajemen Stok & Harga</h2>
+                                    <button
+                                        onClick={() => setShowAddProductModal(true)}
+                                        className="bg-orange-500 text-white px-4 py-2 rounded hover:bg-orange-600 flex items-center gap-2"
+                                    >
+                                        <Plus size={20} />
+                                        Tambah Produk
+                                    </button>
+                                </div>
+                                
+                                <div className="overflow-x-auto">
+                                    <table className="w-full">
+                                        <thead className="bg-gray-200">
+                                            <tr>
+                                                <th className="p-3 text-left">Nama Produk</th>
+                                                <th className="p-3 text-left">Stok Saat Ini</th>
+                                                <th className="p-3 text-left">Harga</th>
+                                                <th className="p-3 text-left">Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {products.map(product => (
+                                                <tr key={product.ProdukID} className="border-b hover:bg-gray-50">
+                                                    <td className="p-3">{product.NamaProduk}</td>
+                                                    <td className="p-3">
+                                                        <span className={product.Stok === 0 ? 'text-red-600 font-semibold' : product.Stok < 10 ? 'text-orange-600 font-semibold' : ''}>
+                                                            {product.Stok}
+                                                        </span>
+                                                    </td>
+                                                    <td className="p-3">{formatCurrency(product.Harga)}</td>
+                                                    <td className="p-3">
+                                                        <button 
+                                                            onClick={() => openStockModal(product)}
+                                                            className="bg-orange-500 text-white px-4 py-1 rounded hover:bg-orange-600 transition flex items-center gap-2"
+                                                        >
+                                                            <Edit size={16} />
+                                                            Edit
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        )}
+
+                        {activeTab === 'pelanggan' && (
+                            <div className="bg-white rounded-lg shadow-lg p-6">
+                                <div className="flex justify-between items-center mb-4">
+                                    <h2 className="text-2xl font-bold">Daftar Pelanggan</h2>
+                                    <button
+                                        onClick={openAddCustomerModal}
+                                        className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 flex items-center gap-2"
+                                    >
+                                        <Plus size={20} />
+                                        Tambah Pelanggan
+                                    </button>
+                                </div>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full">
+                                        <thead className="bg-gray-200">
+                                            <tr>
+                                                <th className="p-3 text-left">Nama Pelanggan</th>
+                                                <th className="p-3 text-left">Alamat</th>
+                                                <th className="p-3 text-left">Nomor Telepon</th>
+                                                <th className="p-3 text-left">Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {customers.map(customer => (
+                                                <tr key={customer.PelangganID} className="border-b hover:bg-gray-50">
+                                                    <td className="p-3 font-medium">{customer.NamaPelanggan}</td>
+                                                    <td className="p-3 text-gray-600">{customer.Alamat || '-'}</td>
+                                                    <td className="p-3">{customer.NomorTelepon || '-'}</td>
+                                                    <td className="p-3">
+                                                        <button 
+                                                            onClick={() => openEditCustomerModal(customer)}
+                                                            className="bg-blue-500 text-white px-3 py-1 rounded hover:bg-blue-600 mr-2 transition"
+                                                        >
+                                                            Edit
+                                                        </button>
+                                                        <button 
+                                                            onClick={() => handleCustomerDelete(customer.PelangganID, customer.NamaPelanggan)}
+                                                            disabled={loading}
+                                                            className="bg-red-500 text-white px-3 py-1 rounded hover:bg-red-600 disabled:bg-gray-300 transition"
+                                                        >
+                                                            Hapus
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                    {customers.length === 0 && (
+                                        <div className="text-center py-8 text-gray-500">
+                                            Belum ada data pelanggan. Klik tombol "Tambah Pelanggan" untuk menambah data.
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        };
+
+        // Render the application
+        ReactDOM.render(<POSApplication />, document.getElementById('root'));
+    </script>
+</body>
+</html>
